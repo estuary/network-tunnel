@@ -22,6 +22,16 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # GitHub only checks a job's actions against the lockfile when the job
+      # runs, and the publish job doesn't run on pull requests. After changing
+      # a `uses:` line, regenerate the lockfile with `gh actions-lock`.
+      - name: Verify the actions lockfile
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh extension install github/gh-actions-lock --pin v0.5.1
+          gh actions-lock --verify-local
+
       # Linux builds need the non-default musl target.
       - name: Install Rust
         run: rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl

@@ -6,13 +6,12 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   build_network_tunnel:
     runs-on: ubuntu-24.04
-
-    permissions:
-      contents: read
-      packages: write
 
     strategy:
       fail-fast: false
@@ -21,12 +20,7 @@ jobs:
       - uses: actions/checkout@v2
         with:
           fetch-depth: 0
-
-      - name: Prepare
-        id: prep
-        run: |
-          TAG=$(echo $GITHUB_SHA | head -c7)
-          echo ::set-output name=tag::${TAG}
+          persist-credentials: false
 
       # Linux builds need the non-default musl target.
       - name: Install Rust
@@ -50,6 +44,42 @@ jobs:
           sudo apt-get install -y musl-tools && \
           make
 
+      - name: Upload the binary for publishing
+        if: ${{ github.ref == 'refs/heads/main' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: flow-network-tunnel
+          path: target/x86_64-unknown-linux-musl/release/flow-network-tunnel
+          retention-days: 1
+
+  publish_network_tunnel:
+    needs: build_network_tunnel
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v2
+        with:
+          persist-credentials: false
+
+      - name: Prepare
+        id: prep
+        run: echo "tag=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Download the binary
+        uses: actions/download-artifact@v4
+        with:
+          name: flow-network-tunnel
+          path: target/x86_64-unknown-linux-musl/release
+
+      # Artifacts don't keep file permissions.
+      - name: Make the binary executable
+        run: chmod +x target/x86_64-unknown-linux-musl/release/flow-network-tunnel
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v2
 
@@ -62,18 +92,8 @@ jobs:
 
       - name: Build and push
         uses: docker/build-push-action@v3
-        if: ${{ github.ref == 'refs/heads/main' }}
         with:
           platforms: linux/amd64
           context: .
           push: true
           tags: ghcr.io/estuary/network-tunnel:dev,ghcr.io/estuary/network-tunnel:${{ steps.prep.outputs.tag }}
-
-      - name: Build and push
-        uses: docker/build-push-action@v3
-        if: ${{ github.ref != 'refs/heads/main' }}
-        with:
-          platforms: linux/amd64
-          context: .
-          push: true
-          tags: ghcr.io/estuary/network-tunnel:${{ steps.prep.outputs.tag }}
